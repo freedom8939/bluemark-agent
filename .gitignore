@@ -1,0 +1,11 @@
+.venv/
+.ruff_cache/
+.env
+.bluemark/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.idea
+examples/
