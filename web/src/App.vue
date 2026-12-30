@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { Button as AButton, Input as AInput, Message, Modal as AModal, Popconfirm as APopconfirm } from '@arco-design/web-vue'
-import { BrainCircuit, ChevronDown, FileCode2, FolderClosed, GitBranch, History, Layers3, LoaderCircle, Menu, MessageSquare, PanelLeft, SquarePen, Trash2, Zap } from 'lucide-vue-next'
+import { Input as AInput, Message, Modal as AModal, Popconfirm as APopconfirm } from '@arco-design/web-vue'
+import { BrainCircuit, ChevronDown, FileCode2, FolderClosed, GitBranch, History, Layers3, LoaderCircle, Menu, MessageSquare, PanelLeft, Plug, SquarePen, Trash2, Zap } from 'lucide-vue-next'
 import Composer from './Composer.vue'
 import Conversation from './Conversation.vue'
+import McpManager from './McpManager.vue'
 import { api, type Info, type Memory, type Mode, type Summary, type Task } from './api'
 
 const info = ref<Info>()
@@ -20,7 +21,7 @@ const memories = ref<Memory[]>([])
 const loading = ref(false)
 const titles: Record<string,string> = {
   files: '引用项目文件', search: '搜索任务', skills: '技能库', memory: '项目记忆',
-  settings: '工作区设置',
+  settings: '工作区设置', mcp: 'MCP 管理',
 }
 const list = computed(() => info.value?.tasks ?? [])
 const running = computed(() => list.value.find(t => t.running))
@@ -154,6 +155,7 @@ onUnmounted(() => {
       <nav>
         <button class="new" :class="{active:!task}" :disabled="sending" @click="reset"><SquarePen />新建任务<kbd>Ctrl J</kbd></button>
         <button @click="open('skills')"><Layers3 />技能库</button>
+        <button @click="open('mcp')"><Plug />MCP 管理</button>
         <button @click="open('memory')"><BrainCircuit />项目记忆</button>
       </nav>
       <div class="recents">
@@ -194,8 +196,9 @@ onUnmounted(() => {
         </div>
       </section>
     </main>
-    <a-modal :visible="!!panel" :title="titles[panel]" :footer="false" :width="510" :mask-closable="true" @cancel="panel=''">
-      <div class="pane" v-if="panel === 'settings'">
+    <a-modal :visible="!!panel" :title="titles[panel]" :footer="false" :width="panel === 'mcp' ? 740 : 510" :mask-closable="true" @cancel="panel=''">
+      <McpManager v-if="panel === 'mcp'" />
+      <div class="pane" v-else-if="panel === 'settings'">
         <h3>本地工作区</h3><p>{{ info?.root || '服务未连接' }}</p>
       </div>
       <template v-else>

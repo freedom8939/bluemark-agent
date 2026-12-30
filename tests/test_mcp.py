@@ -2,6 +2,7 @@ import asyncio
 import os
 import unittest
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from unittest.mock import AsyncMock, Mock, patch
 
 from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
@@ -33,7 +34,7 @@ class MCPTest(unittest.TestCase):
 
     def connect(self, *tools):
         self.remote.list_tools.return_value = ListToolsResult(tools=list(tools))
-        with patch.dict(SERVERS, amap=lambda: self.client):
+        with patch.dict(SERVERS, amap=replace(SERVERS["amap"], factory=lambda: self.client)):
             return self.registry.connect("amap")
 
     def invoke(self, name, /, **args):

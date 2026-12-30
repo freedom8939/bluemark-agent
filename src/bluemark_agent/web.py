@@ -20,6 +20,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import messages_from_dict, messages_to_dict
 
 from bluemark_agent.core.session import Session
+from bluemark_agent.mcp import catalog
 from bluemark_agent.memory.store import MemoryStore
 from bluemark_agent.planning.todos import Todo
 from bluemark_agent.skills.catalog import SkillCatalog
@@ -321,8 +322,18 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 200000:
                 raise ValueError("请求长度无效")
             body = json.loads(self.rfile.read(size))
-            with self.server.app.lock:
-                payload = json.dumps(self.server.app.handle(self.path[5:], body)).encode()
+            route = self.path[5:]
+            # 远程工具发现不占用任务锁，等待高德响应时仍可审批、停止任务。
+            if route == "mcp/servers":
+                payload = json.dumps(catalog.list_servers()).encode()
+            elif route == "mcp/tools":
+                try:
+                    payload = json.dumps(catalog.list_tools(body.get("name"))).encode()
+                except RuntimeError as exc:
+                    return self.respond(400, json.dumps({"error": str(exc)}).encode())
+            else:
+                with self.server.app.lock:
+                    payload = json.dumps(self.server.app.handle(route, body)).encode()
             self.respond(200, payload)
         except (ValueError, AttributeError, TypeError, sqlite3.Error) as exc:
             self.respond(400, json.dumps({"error": str(exc)}).encode())

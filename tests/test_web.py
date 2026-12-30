@@ -5,7 +5,7 @@ import unittest
 from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from langchain_core.messages import AIMessage
 from bluemark_agent.memory.store import Extraction
@@ -107,6 +107,28 @@ class WebTest(unittest.TestCase):
         self.start()
         self.wait()
         self.assertNotIn("mcp__docs__search", {t.name for t in self.model.bind_tools.call_args.args[0]})
+
+    @patch.dict("os.environ", AMAP_MAPS_API_KEY="")
+    def test_mcp_catalog_does_not_run_tools_or_change_tasks(self):
+        with patch("bluemark_agent.mcp.client.MCPClient.discover") as discover:
+            services = self.post("mcp/servers")
+            self.assertEqual([s["name"] for s in services], ["docs", "deploy", "amap"])
+            discover.assert_not_called()
+        with patch("bluemark_agent.mcp.client.MCPClient.call") as invoke:
+            tools = self.post("mcp/tools", name="deploy")
+            self.assertEqual(len(tools), 2)
+            trigger = next(t for t in tools if t["name"] == "mcp__deploy__trigger")
+            self.assertTrue(trigger["requiresApproval"])
+            self.assertFalse(trigger["allowedInAsk"])
+            self.assertIn("模拟", trigger["description"])
+            self.assertEqual(trigger["parameters"][0]["name"], "service")
+            self.assertTrue(trigger["parameters"][0]["required"])
+            self.post("mcp/tools", name="amap", status=400)
+            self.post("mcp/tools", name="unknown", status=400)
+            self.assertEqual(len(self.post("mcp/tools", name="docs")), 2)
+            invoke.assert_not_called()
+        self.assertEqual(self.post("info")["tasks"], [])
+        self.model.bind_tools.assert_not_called()
 
     def test_mcp_approval_and_ask_mode(self):
         self.start(call("connect_mcp", name="deploy"), call("mcp__deploy__status", service="api"),

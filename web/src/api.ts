@@ -5,6 +5,19 @@ export interface Info {
   tasks: Summary[]; skills: { name: string; description: string }[]
 }
 export interface Memory { key: string; kind: string; body: string }
+export interface McpServer {
+  name: string
+  title: string
+  description: string
+  transport: string
+}
+export interface McpTool {
+  name: string
+  description: string
+  parameters: { name: string; required: boolean; description: string }[]
+  requiresApproval: boolean
+  allowedInAsk: boolean
+}
 export interface Step { actor: string; name: string; label: string; status: string; output?: string }
 export interface Turn { query: string; mode: Mode; steps: Step[]; answer?: string; error?: string }
 export interface Task extends Summary {
