@@ -12,8 +12,8 @@ from bluemark_agent.memory.store import Extraction
 from bluemark_agent.web import Handler, LocalServer, Workspace, task_error
 
 
-def call(name, **args):
-    return AIMessage(content="", tool_calls=[dict(name=name, args=args, id="tool1")])
+def call(tool_name, **args):
+    return AIMessage(content="", tool_calls=[dict(name=tool_name, args=args, id="tool1")])
 
 
 class WebTest(unittest.TestCase):
@@ -92,6 +92,37 @@ class WebTest(unittest.TestCase):
         turn = self.wait()["turns"][0]
         self.assertIn("用户拒绝", turn["steps"][0]["output"])
         self.assertEqual(turn["answer"], "已完成")
+
+    def test_mcp_discovery_rebind_and_task_isolation(self):
+        self.start(call("connect_mcp", name="docs"), call("mcp__docs__search", query="hooks"),
+                   call("mcp__docs__get_version"), mode="ask")
+        steps = self.wait()["turns"][0]["steps"]
+        self.assertIn("Found 3 results for 'hooks'", steps[1]["output"])
+        self.assertEqual(steps[2]["output"], "[docs] API v2.1.0")
+        before, after = self.model.bind_tools.call_args_list
+        self.assertNotIn("mcp__docs__search", {t.name for t in before.args[0]})
+        self.assertIn("mcp__docs__search", {t.name for t in after.args[0]})
+        self.start(call("mcp__docs__get_version"), key=self.key)
+        self.assertEqual(self.wait()["turns"][-1]["steps"][0]["status"], "done")
+        self.start()
+        self.wait()
+        self.assertNotIn("mcp__docs__search", {t.name for t in self.model.bind_tools.call_args.args[0]})
+
+    def test_mcp_approval_and_ask_mode(self):
+        self.start(call("connect_mcp", name="deploy"), call("mcp__deploy__status", service="api"),
+                   call("mcp__deploy__trigger", service="api"), mode="ask")
+        steps = self.wait()["turns"][0]["steps"]
+        self.assertIn("running", steps[1]["output"])
+        self.assertEqual(steps[2]["status"], "error")
+        for allow in (False, True):
+            self.start(call("mcp__deploy__trigger", service="api"), key=self.key)
+            approval = self.wait(True)["approval"]
+            self.assertEqual(approval["action"], "mcp")
+            self.assertEqual(approval["content"]["tool"], "mcp__deploy__trigger")
+            self.post("approve", id=self.key, approval=approval["id"], allow=allow)
+            step = self.wait()["turns"][-1]["steps"][0]
+            self.assertEqual(step["status"], "done" if allow else "error")
+            self.assertEqual("Triggered" in step["output"], allow)
 
     def test_delegate_inherits_read_only_and_filters_files(self):
         (self.root / ".env").write_text("secret")

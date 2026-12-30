@@ -113,7 +113,7 @@ class Run:
         self.check()
         args = event.args
         name = event.name
-        label = next((args[k] for k in ("path", "pattern", "command", "task", "name") if k in args), "")
+        label = next((args[k] for k in ("path", "pattern", "command", "task", "name", "service", "query", "city") if k in args), "")
         step = dict(actor=event.actor, name=name, label=str(label)[:500], status="running")
         with self.app.lock:
             self.steps[id(event)] = step
@@ -147,16 +147,28 @@ class Run:
                 self.app.model, self.app.root,
                 lambda command: self.confirm("shell", {"command": command}),
                 lambda _: None, SKILLS, before_tool=self.before, visible=visible,
+                approve_mcp=lambda name, args: self.confirm(
+                    "mcp", {"tool": name, "arguments": json.dumps(args, ensure_ascii=False, indent=2)}
+                ),
+                read_only=self.mode == "ask",
             )
             self.session.history = messages_from_dict(history)
             self.session.plan.items = [Todo(**item) for item in original]
             self.session.hooks.on("after_tool", self.after)
             self.session.hooks.on("stop", self.check)
+            for name in self.task.get("mcp_servers", []):
+                self.check()
+                try:
+                    self.session.mcp.connect(name)
+                except (ValueError, RuntimeError):
+                    # 外部服务离线时仍允许继续原对话，模型可按需重新连接。
+                    continue
             instructions = "\n当前为 Web 模式，禁止访问 .env、.git、.bluemark 等内部文件。"
             if self.mode == "ask":
                 instructions += "本轮只读，禁止调用写入、编辑及 shell 工具，委派时也要注明。"
             self.session.ask(self.turn["query"], instructions=instructions, on_answer=self.answer)
             history = messages_to_dict(self.session.history)
+            self.task["mcp_servers"] = list(self.session.mcp.connected)
         except Stopped:
             self.turn["error"] = "任务已停止，之前完成的操作会保留。"
         except Exception as exc:

@@ -15,10 +15,20 @@ class AgentLoop:
     def __init__(
         self, model: BaseChatModel, tools: list[BaseTool], hooks: Hooks, actor: str
     ):
-        self.model = model.bind_tools(tools)
-        self.tools = {tool.name: tool for tool in tools}
+        self._model = model
+        self.tools: dict[str, BaseTool] = {}
+        self.register_tools(tools)
         self.hooks = hooks
         self.actor = actor
+
+    def register_tools(self, tools: list[BaseTool]) -> None:
+        updated = self.tools.copy()
+        for tool in tools:
+            if tool.name in updated:
+                raise ValueError(f"工具名冲突：{tool.name}")
+            updated[tool.name] = tool
+        self.tools = updated
+        self._bound_model = None
 
     def dispatch(self, call: dict) -> ToolMessage:
         name, args = call["name"], call["args"]
@@ -51,7 +61,9 @@ class AgentLoop:
             if "todo_write" in self.tools and rounds_since_plan >= 3:
                 instructions += "\n连续三轮使用工具后，请检查计划并更新进度。"
                 rounds_since_plan = 0
-            reply: AIMessage = self.model.invoke(
+            if self._bound_model is None:
+                self._bound_model = self._model.bind_tools(list(self.tools.values()))
+            reply: AIMessage = self._bound_model.invoke(
                 [SystemMessage(content=instructions), *history]
             )
             if reply.invalid_tool_calls:

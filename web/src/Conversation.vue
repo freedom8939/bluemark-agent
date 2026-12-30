@@ -12,9 +12,13 @@ const log = ref<HTMLElement>()
 const names: Record<string,string> = {
   read_file: '读取文件', write_file: '写入文件', edit_file: '编辑文件', glob_files: '查找文件',
   shell: '执行命令', todo_write: '更新计划', load_skill: '加载技能', delegate: '委派子任务',
+  connect_mcp: '连接 MCP 服务', mcp: '调用 MCP 工具',
+  mcp__docs__search: '搜索示例文档', mcp__docs__get_version: '查询示例文档版本',
+  mcp__deploy__status: '查询模拟部署状态', mcp__deploy__trigger: '触发模拟部署',
 }
 const fields: Record<string,string> = {
   command: '命令', path: '文件路径', content: '写入内容', old_text: '原文', new_text: '替换为',
+  tool: '工具', arguments: '调用参数',
 }
 watch(() => props.task, async (value, old) => {
   const el = log.value
@@ -43,7 +47,7 @@ async function copy(text: string) {
             <TriangleAlert v-else-if="step.status === 'error'" color="#c77023"/>
             <Check v-else color="#0a9a79"/>
             <b v-if="step.actor !== '主 Agent'">{{ step.actor }}</b>
-            {{ names[step.name] || step.name }} <span>{{ step.label }}</span><ChevronRight />
+            {{ names[step.name] || step.name.replace(/^mcp__amap__/, '高德地图 · ') }} <span>{{ step.label }}</span><ChevronRight />
           </summary>
           <pre>{{ step.output || step.label || '正在执行…' }}</pre>
         </details>
@@ -59,6 +63,11 @@ async function copy(text: string) {
           <div class="approval" v-if="task.approval">
             <strong><ShieldCheck/>确认{{ names[task.approval.action] }}</strong>
             <p v-if="task.approval.action === 'shell'">命令将以你的本机权限运行，可能访问工作区外的文件。</p>
+            <p v-else-if="task.approval.action === 'mcp'">
+              {{ task.approval.content.tool === 'mcp__deploy__trigger'
+                ? '这是本地部署演示，不会发布真实服务。'
+                : '允许后会将以下参数发送给外部 MCP 服务，请检查是否包含敏感信息。' }}
+            </p>
             <p v-else>允许后将直接修改本地文件，请检查路径及内容。</p>
             <template v-for="(value,key) in task.approval.content" :key="key">
               <small>{{ fields[key] || key }}</small><pre>{{ value }}</pre>

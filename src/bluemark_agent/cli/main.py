@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -10,9 +11,9 @@ from bluemark_agent.core.session import Session
 from bluemark_agent.skills import __file__ as skills_file
 
 
-def approve(command: str) -> bool:
+def confirm(request: str) -> bool:
     try:
-        return input(f"\n请求执行命令：{command!r}\n允许？[y/N] ").strip().lower() in {
+        return input(f"\n{request}\n允许？[y/N] ").strip().lower() in {
             "y",
             "yes",
         }
@@ -50,9 +51,12 @@ def main() -> int:
         session = Session(
             model,
             args.workspace,
-            approve,
+            lambda command: confirm(f"请求执行命令：{command!r}"),
             lambda text: print(text, file=sys.stderr),
             args.skills_dir,
+            approve_mcp=lambda name, args: confirm(
+                f"请求调用 MCP 工具 {name}\n{json.dumps(args, ensure_ascii=False)}"
+            ),
         )
         if args.prompt:
             print(session.ask(args.prompt))
