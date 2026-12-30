@@ -35,6 +35,7 @@ class AgentLoop:
             status = "error"
             output = f"{type(exc).__name__}: {exc}"
         event.detail = output
+        event.failed = status == "error"
         self.hooks.emit("after_tool", event)
         if len(output) > 12000:
             output = output[:12000] + "\n（结果已截断，请缩小查询范围）"

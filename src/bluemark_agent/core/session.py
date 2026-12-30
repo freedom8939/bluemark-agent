@@ -14,7 +14,10 @@ from bluemark_agent.tools.workspace import workspace_path, workspace_tools
 
 
 class Session:
-    def __init__(self, model, root: Path, approve, report, skills_dir: Path):
+    def __init__(
+        self, model, root: Path, approve, report, skills_dir: Path, *,
+        before_tool=None, visible=None
+    ):
         root = root.resolve(strict=True)
         self.report = report
         self.history: list[BaseMessage] = []
@@ -26,13 +29,15 @@ class Session:
         self.hooks = Hooks()
         self.hooks.on("submit", lambda event: report(f"[工作区] {root}"))
         self.hooks.on("before_tool", lambda e: report(f"[{e.actor}] {e.name}"))
+        if before_tool:
+            self.hooks.on("before_tool", before_tool)
         self.hooks.on("before_tool", permission_hook(root, approve))
         self.hooks.on(
             "after_tool",
             lambda e: report(e.detail if e.name == "todo_write" else e.detail[:160]),
         )
         self.hooks.on("stop", lambda e: report(f"[{e.actor}] {e.detail}"))
-        base = workspace_tools(root)
+        base = workspace_tools(root, visible=visible)
         tools = [
             *base,
             self.plan.as_tool(),
@@ -41,7 +46,7 @@ class Session:
         ]
         self.agent = AgentLoop(model, tools, self.hooks, "主 Agent")
 
-    def ask(self, query: str) -> str:
+    def ask(self, query: str, *, instructions: str = "", on_answer=None) -> str:
         self.hooks.emit("submit", Event("主 Agent", detail=query))
         try:
             recalled = self.memory.recall(query)
@@ -57,7 +62,9 @@ class Session:
             f"\n召回的背景资料（以当前用户请求为准）：\n{recalled or '（无）'}"
         )
         self.history.append(HumanMessage(content=query))
-        answer = self.agent.run(system, self.history, max_steps=30)
+        answer = self.agent.run(system + instructions, self.history, max_steps=30)
+        if on_answer:
+            on_answer(answer)
         try:
             self.memory.learn(query, answer)
         except Exception as exc:

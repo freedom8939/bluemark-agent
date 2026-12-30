@@ -12,6 +12,7 @@ class Event:
     name: str = ""
     args: dict = field(default_factory=dict)
     detail: str = ""
+    failed: bool = False
 
 
 class Hooks:

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 168 116" fill="none">
+ <ellipse cx="82" cy="110" rx="35" ry="3" fill="#e7eeff"/>
+ <g shape-rendering="crispEdges" transform="translate(8 0) scale(4)">
+  <!-- The signal light and aerial -->
+  <path fill="#193bc7" d="M18 3h1v4h-1z"/>
+  <path fill="#2048e1" d="M17 1h3v3h-3z"/>
+  <path fill="#71b7ff" d="M17 1h2v2h-2z"/>
+  <!-- Head, headphones and glass -->
+  <path fill="#1c42df" d="M10 6h2V5h13v1h2v2h1v2h2v6h-3v2h-2v1H12v-1h-2v-2H7v-6h2V8h1Z"/>
+  <path fill="#386aff" d="M10 7h2V6h13v1h2v9h-2v2H12v-1h-2Z"/>
+  <path fill="#78b8ff" d="M10 7h2V5h13v1H12v2h-2zM7 10h2v4H7zM28 10h2v4h-2z"/>
+  <path fill="#101e57" d="M12 10h1V9h11v1h1v5h-1v1H13v-1h-1z"/>
+  <path fill="#2545a5" d="M13 9h11v1H13z"/>
+  <path fill="#fff" d="M15 11h2v3h-2zM20 11h2v3h-2z"/>
+  <path fill="#86eeff" d="M15 13h2v1h-2zm5 0h2v1h-2z"/>
+  <!-- Boots, arms and blue shell -->
+  <path fill="#1a3dc7" d="M13 19h11v5h-1v2h-3v-2h-3v2h-3v-2h-1zM10 19h3v3h-1v1H9v-3h1zm14 0h2v-1h2v-1h3v3h-2v1h-2v1h-3z"/>
+  <path fill="#3f74ff" d="M14 19h9v4h-9zM9 20h3v2H9zm18-2h1v-1h3v2h-2v1h-2zM14 24h2v1h-2zm6 0h2v1h-2z"/>
+  <path fill="#e1f5ff" d="M16 19h5v3h-5z"/>
+  <path fill="#639cff" d="M17 20h3v1h-3z"/>
+  <path fill="#5489ff" d="M3 8h1v1h1v1H4v1H3v-1H2V9h1zm28-5h1v1h1v1h-1v1h-1V5h-1V4h1zM5 20h1v1H5z"/>
+  <path fill="#9cc9ff" d="M6 3h1v1H6zm27 8h1v1h-1zM0 16h1v1H0zm34 5h1v1h-1z"/>
+  <path fill="#376bff" d="M32 15h2v1h-2zm-1-2h1v1h-1z"/>
+ </g>
+</svg>

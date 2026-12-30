@@ -1,4 +1,5 @@
 import os
+import shutil
 import signal
 import subprocess
 from itertools import islice
@@ -16,7 +17,7 @@ def workspace_path(root: Path, name: str) -> Path:
     return path
 
 
-def workspace_tools(root: Path):
+def workspace_tools(root: Path, *, visible=None):
     @tool
     def read_file(path: str, start_line: int = 1, limit: int = 200) -> str:
         """按行读取 UTF-8 文件，行号从 1 开始。"""
@@ -34,7 +35,8 @@ def workspace_tools(root: Path):
         matches = (
             p.relative_to(root).as_posix()
             for p in root.glob(pattern)
-            if p.is_file() and p.resolve().is_relative_to(root)
+            if (visible is None or visible(p.relative_to(root)))
+            and p.is_file() and p.resolve().is_relative_to(root)
         )
         return "\n".join(sorted(islice(matches, 200))) or "（无匹配）"
 
@@ -59,19 +61,30 @@ def workspace_tools(root: Path):
     @tool
     def shell(command: str) -> str:
         """经用户确认后在工作目录运行 POSIX shell 命令，返回退出码和合并输出。"""
+        executable = "/bin/sh"
+        if os.name == "nt":
+            git = shutil.which("git.exe")
+            bash = Path(git).parent.parent / "bin/bash.exe" if git else None
+            if not bash or not bash.is_file():
+                raise FileNotFoundError("Windows 下需安装 Git for Windows 并将 git 加入 PATH")
+            executable = str(bash)
         with TemporaryFile() as output:
             process = subprocess.Popen(
-                ["/bin/sh", "-c", command],
+                [executable, "-c", command],
                 cwd=root,
                 stdin=subprocess.DEVNULL,
                 stdout=output,
                 stderr=subprocess.STDOUT,
-                start_new_session=True,
+                start_new_session=os.name != "nt",
             )
             try:
                 process.wait(timeout=30)
             except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"])
+                    process.kill()
+                else:
+                    os.killpg(process.pid, signal.SIGKILL)
                 process.wait()
                 raise TimeoutError("命令超过 30 秒，已终止进程组")
             output.seek(0)
