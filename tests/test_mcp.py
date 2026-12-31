@@ -3,15 +3,20 @@ import os
 import unittest
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, Mock, patch
 
+from langchain_core.messages import AIMessage
 from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
 from bluemark_agent.core.loop import AgentLoop
+from bluemark_agent.core.session import Session
 from bluemark_agent.hooks.events import Hooks
 from bluemark_agent.mcp.client import MCPClient
 from bluemark_agent.mcp.registry import MCPRegistry
-from bluemark_agent.mcp.servers import SERVERS
+from bluemark_agent.mcp.servers import SERVERS, Server
+from bluemark_agent.memory.store import Extraction
 from bluemark_agent.permissions.mcp import mcp_permission_hook
 
 
@@ -39,6 +44,25 @@ class MCPTest(unittest.TestCase):
 
     def invoke(self, name, /, **args):
         return self.loop.dispatch({"id": "request-1", "name": "mcp__amap__" + name, "args": args})
+
+    def test_server_catalog_is_only_in_tool_definition(self):
+        model = Mock()
+        model.bind_tools.return_value = model
+        model.invoke.return_value = AIMessage(content="收到")
+        model.with_structured_output.return_value.invoke.return_value = Extraction(facts=[])
+        factory = Mock()
+        extra = Server("航班服务", "查询航班动态", factory)
+        with TemporaryDirectory() as root, patch.dict(SERVERS, flights=extra):
+            session = Session(model, Path(root), lambda _: False, lambda _: None, Path(root))
+            session.ask("你好")
+            tool = session.agent.tools["connect_mcp"]
+            system = model.invoke.call_args.args[0][0].content
+            for name, server in SERVERS.items():
+                self.assertIn(name, tool.args_schema["properties"]["name"]["enum"])
+                self.assertIn(server.description, tool.description)
+                self.assertNotIn(name, system)
+                self.assertNotIn(server.title, system)
+            factory.assert_not_called()
 
     def test_paging_idempotence_and_raw_name(self):
         self.remote.list_tools.side_effect = [
