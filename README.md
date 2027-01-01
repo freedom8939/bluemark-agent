@@ -1,80 +1,168 @@
-# Bluemark Agent
+<h1 align="center">
+  <img src="web/public/mark.svg" width="34" alt=""> Bluemark Agent
+</h1>
 
-本地编码助手，使用 Python 和 LangChain 实现，Web 工作台和命令行共用同一个 Agent 循环。可以在指定仓库查找代码、拆分任务、修改文件、运行测试，跨会话记住仓库约定，也可以通过 MCP 按需调用外部工具。
+<p align="center"><strong>在自己的代码仓库里提问、审阅改动、运行测试，逐步查看 Agent 做了什么。</strong></p>
 
-## 运行
+<p align="center">
+  <a href="#工作台演示">工作台演示</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#运行原理">运行原理</a> ·
+  <a href="docs/architecture.md">源码导读</a>
+</p>
 
-需要 Python 3.11+ 和 uv。Windows 执行 Shell 时还需要 Git for Windows，确保 `git` 在 PATH 中。Web 前端使用 Node.js 22.12+ 和 pnpm 10。以下命令从项目根目录执行。
+![Bluemark 工作台，左侧是技能库、MCP 管理和历史任务，中间可引用文件并选择 Ask 或 Agent](docs/images/workbench.png)
 
-### Web 工作台
+Bluemark 是一个本地运行的编码助手。用 **Ask** 读代码、查问题，切到 **Agent** 后审阅它准备写入的内容，再决定是否执行命令。每次工具调用都可以展开查看结果。
+
+Web 工作台和命令行共用一套 Python 实现。**LangChain** 负责对接模型和定义工具，项目自行实现 [Agent 循环](src/bluemark_agent/core/loop.py)、[事件钩子](src/bluemark_agent/hooks/events.py) 和 [权限检查](src/bluemark_agent/permissions/)。前端使用 Vue 3、TypeScript 和 Arco Design，任务和项目记忆保存在 SQLite 中。
+
+## 工作台演示
+
+[演示项目](docs/slug_project/) 里有一个把标题转成网址片段的函数。它能把 `Hello World` 变成 `hello-world`，但原来的测试只检查了这一个输入。下面是三次实际对话，分别演示代码分析、补充测试和 MCP 查询。
+
+### 01　用 Ask 找出测试盲点
+
+> 阅读 @slug.py 和 @test_slug.py，现有测试漏掉了哪些情况？用表格列出三个输入和预期输出。
+
+在输入框键入 `@` 选择文件。展开「读取文件」可以核对模型看到了哪段实现。例如，正则中的 `+` 负责合并连续标点，但只测单个空格，即使误删了这个 `+`，原来的测试依然能通过。
+
+![Ask 模式下查找两个文件，展开读取步骤查看 slugify 的正则表达式](docs/images/ask.png)
+
+### 02　让 Agent 补测试，逐次确认修改和执行
+
+> 给 slugify 补两个边界测试，覆盖连续标点和空字符串。先列计划，用 python-tests 技能，最后运行 python3 -m unittest discover -v。
+
+Bluemark 加载了 [python-tests 技能](src/bluemark_agent/skills/builtin/python-tests/SKILL.md)，读完代码后列出三步计划。点击「允许本次」之前，可以对照原文和替换内容，确认这次编辑只会改动 `test_slug.py`。
+
+![任务计划和编辑审批，新增连续标点与空字符串两个测试](docs/images/edit-approval.png)
+
+<details>
+<summary><strong>查看第二次审批 · 允许写文件后，为什么还要确认运行测试？</strong></summary>
+
+写文件和执行 Shell 是两次独立操作。Shell 继承本机用户的权限，可能访问工作区以外的文件。你可以保留已写入的测试，同时拒绝运行命令。
+
+![执行 python3 -m unittest discover -v 前的独立审批](docs/images/shell-approval.png)
+
+</details>
+
+展开「执行命令」可以核对每条用例和退出码。本次运行中，`Hello,,,World` 得到 `hello-world`，空字符串仍返回空字符串。**原有 1 条和新增 2 条用例全部通过，退出码为 0。**
+
+![命令输出显示三个测试通过，任务计划的三项均已完成](docs/images/test-result.png)
+
+### 03　通过 MCP 查询服务状态
+
+> 查询 web 服务当前的模拟部署状态，告诉我版本号。不触发部署。
+
+切到 Ask。Agent 先连接 `deploy`，再调用 `status`。这里的 `running (v1.4.2)` 来自仓库内的[模拟服务](src/bluemark_agent/mcp/servers/deploy/status_tool.py)，整个演示无需部署账号。
+
+![连接 deploy 后查询 web 的模拟状态，工具输出与回答可以直接对照](docs/images/mcp-query.png)
+
+<details>
+<summary><strong>查看 MCP 管理界面和更多可试的问题</strong></summary>
+
+「MCP 管理」展示工具定义、参数和审批要求。浏览列表不会执行工具。
+
+![MCP 管理界面，status 免确认，trigger 仅限 Agent 且需确认](docs/images/mcp-tools.png)
+
+| 服务 | 可直接输入的问题 | 调用条件 |
+| --- | --- | --- |
+| `docs` | 在示例文档中搜索 hooks，再查询 API 版本。 | 本地模拟查询，免确认 |
+| `deploy` | 查询 web 的状态，再触发一次模拟部署。 | 查询免确认，触发需 Agent 模式并确认 |
+| `amap` | 用高德地图查询北京今天的天气。 | 在 `.env` 设置 `AMAP_MAPS_API_KEY` 并重启，每次调用前确认 |
+
+前两个服务在进程内通信，无需单独启动。高德地图是远程服务，确认前请核对要发送的地址、坐标等参数。Ask 只允许已知的 MCP 查询工具。
+
+</details>
+
+## 快速开始
+
+在仓库根目录执行以下命令。需要 Python 3.11+ 和 uv。Web 工作台还需要 Node.js 22.12+ 和 npm。以下命令用 `npx` 调用 pnpm 10，无需全局安装 pnpm。
+
+### 1. 配置模型
 
 ```sh
 uv sync --locked --python 3.12
-pnpm --dir web install --frozen-lockfile
-pnpm --dir web build
-uv run python -m bluemark_agent.web --workspace .
+cp -n .env.example .env
 ```
 
-在浏览器打开 [本地工作台](http://127.0.0.1:8765/)。后端直接提供 `web/dist` 中的静态文件。后续启动只需最后一条命令。修改前端时可在另一个终端运行 `pnpm --dir web dev`，访问 http://127.0.0.1:5173/ ，Vite 将 API 转发至 8765 端口。
+打开根目录的 `.env`，填写 `ANTHROPIC_API_KEY` 和 `MODEL_ID`。模型需支持 Anthropic Messages 协议和工具调用。使用兼容服务时再设置 `ANTHROPIC_BASE_URL`。已有配置可通过 `--env-file` 指定。缺少密钥时仍能浏览 Web 界面，配置后需重启服务。
 
-首次使用时将 `.env.example` 复制为 `.env`，填写 `ANTHROPIC_API_KEY` 和 `MODEL_ID`，如使用兼容服务再填写 `ANTHROPIC_BASE_URL`。所选模型须支持 Anthropic Messages 协议和工具调用。后端默认从启动目录读取配置，也可以用 `--env-file` 指定。缺少模型配置时可以浏览界面，配置完成后重启服务才能发送任务。
-
-### 命令行
+### 2. 构建并启动工作台
 
 ```sh
-uv run bluemark --workspace .
+npx --yes pnpm@10 --dir web install --frozen-lockfile
+npx --yes pnpm@10 --dir web build
+uv run python -m bluemark_agent.web --workspace docs/slug_project
 ```
 
-交互中输入 `/todo` 可查看当前清单，`/exit` 退出。一次性任务可用 `-p "请列出此项目的测试文件"`。基础文件工具限定在 `--workspace` 内，其中的写入会直接落盘。Shell 以当前用户身份运行，每条命令会显示给用户确认，工作目录本身不提供操作系统级隔离。
+打开 [http://127.0.0.1:8765](http://127.0.0.1:8765/)，在输入框左下角切换模式，试试上面的三个问题。键入 `/` 可选择技能。模型每次给出的步骤和措辞可能不同。
 
+**`--workspace` 指向要开发的项目。** 上面的命令打开随仓库附带的示例。批准编辑会修改示例文件。要操作自己的项目，换成已有项目的路径即可。配置默认仍从启动目录的 `.env` 读取。
 
-### MCP 工具
+```sh
+uv run python -m bluemark_agent.web --workspace /path/to/your-project
+```
 
-运行 `uv sync --locked` 安装 MCP SDK。两个本地示例通过内存通信，无需另开进程。使用高德地图时，在后端 `.env` 中填写 `AMAP_MAPS_API_KEY` 并重启后端。没有高德密钥仍可使用其他工具。
+<details>
+<summary><strong>日常启动、前端开发和常见问题</strong></summary>
 
-| 服务 | 能力 | 可直接输入的问题 |
-| --- | --- | --- |
-| `docs` | 模拟文档检索和版本查询 | 在示例文档中搜索 hooks，再查询 API 版本。 |
-| `deploy` | 模拟状态查询和部署，不会发布真实服务 | 查询 web 服务的模拟部署状态，再触发一次模拟部署。 |
-| `amap` | 通过高德地图查询天气、地点、距离和路线 | 用高德地图查北京今天的天气。 |
+- **再次启动**　后端直接提供 `web/dist`。构建完成后，日常只需执行一条启动命令。若首页报 404，检查前端构建是否成功。
+- **停止服务**　在启动终端按 `Ctrl+C`。macOS 或 Linux 下 `Ctrl+Z` 会挂起进程并保留端口。可用 `jobs` 查看任务，`fg` 恢复对应任务后按 `Ctrl+C`，也可以用 `--port 8766` 指定其他端口。
+- **前端开发**　保持后端运行在 8765，另开终端执行 `npx --yes pnpm@10 --dir web dev`，访问 [Vite 开发服务](http://127.0.0.1:5173/)。修改完成后重新构建即可更新后端提供的页面。
+- **Windows**　用 PowerShell 时可手动复制 [配置模板](.env.example) 为 `.env`。使用 Shell 工具需安装 Git for Windows，并确保 `git` 在 PATH 中。
 
-文档查询和部署状态查询可直接执行。触发模拟部署和调用高德工具都要逐次确认。网页的 Ask 模式禁止触发部署，仅允许已知的查询工具。确认前请检查参数，尤其是发给高德的地址或坐标。
+</details>
 
-## 目录与职责
+### 3. 也可以只用命令行
 
-| 位置 | 职责 |
+配置模型后可跳过整个前端构建步骤。交互模式中输入 `/todo` 查看计划，`/exit` 退出。传入 `-p` 可执行单次任务。
+
+```sh
+uv run bluemark --workspace docs/slug_project
+uv run bluemark --workspace docs/slug_project -p "请列出已有的测试用例"
+```
+
+| 操作 | Web · Ask | Web · Agent | 命令行 |
+| --- | --- | --- | --- |
+| 查找和读取项目代码 | 允许 | 允许 | 允许 |
+| 写入和编辑文件 | 禁止 | 逐次确认 | 直接写入 |
+| 执行 Shell 命令 | 禁止 | 逐次确认 | 逐次确认 |
+
+**使用边界**　文件工具会检查工作区路径。Shell 按本机用户权限运行，工作区不提供系统级隔离。对话和工具返回的代码片段可能发送给配置的模型服务，请避免在任务中包含密钥。停止任务会保留已经完成的文件修改。
+
+## 运行原理
+
+当模型提出一次工具调用时，程序如何决定能否执行？如果用户点了「拒绝」，下一轮模型会收到什么？
+
+```mermaid
+flowchart LR
+    A["Web / CLI"] --> B["Session · 召回记忆"]
+    B --> C["AgentLoop · 调用模型"]
+    C -->|请求工具| D{"权限检查"}
+    D -->|通过| E["执行工具"]
+    D -->|拒绝| F["ToolMessage"]
+    E -->|结果或错误| F
+    F -->|按调用 ID 回填| C
+    C -->|回答完成| G["返回回答并提取记忆"]
+```
+
+每次工具请求都有一个调用 ID。即使审批被拒绝，循环也会把拒绝原因封装成带有相同 ID 的 `ToolMessage`。这样模型能区分「测试失败」和「测试没有获准运行」，并据此调整后续回答。
+
+| 设计问题 | 实现入口 |
 | --- | --- |
-| `src/bluemark_agent/cli/` | 读取配置、选择工作区、接收问题、询问 Shell 权限 |
-| `core/session.py` | 组装工具与钩子，维护主会话，将记忆召回和提取接在每次问答两端 |
-| `core/loop.py` | 调模型、分发一批工具调用、回填结果、检查结束条件与轮数上限 |
-| `tools/` | 每个工作区工具独立实现，由 `workspace.py` 统一组装 |
-| `mcp/servers/` | 注册本地示例和高德服务，本地工具按服务分目录、每个工具独立一个文件 |
-| `mcp/client.py` | 管理 MCP 会话、分页发现工具、调用工具和处理超时 |
-| `mcp/adapter.py`、`mcp/registry.py` | 将工具定义转换成 LangChain 工具，按会话注册并避免重复连接 |
-| `permissions/` | 文件路径校验、命令拒绝规则、MCP 调用策略和人工确认 |
-| `hooks/`  | 提交问题、工具执行前后、准备结束四类事件，按注册顺序执行回调 |
-| `planning/` | 校验并替换会话待办清单。连续三轮调用工具未更新清单时，主循环会提醒模型 |
-| `subagents/` | 创建独立消息上下文，只向子 Agent 开放基础工作区工具 |
-| `skills/`  | 读取技能目录，在调用 `load_skill` 时加载正文。内置示例位于 `builtin/python-tests/SKILL.md` |
-| `memory/`  | 选择相关主题、提取长期事实、按主题更新及正文去重，事务写入 `.bluemark/memory.sqlite3` |
-| `web.py` | 本地 HTTP 接口、任务线程、操作审批和 SQLite 会话持久化 |
-| `web/` | Vite、Vue 3、TypeScript、Arco Design Vue 工作台 |
-| `tests/` | 离线验证 MCP 发现与调用、HTTP 接口、审批、只读权限、子任务、停止和历史恢复 |
+| 一次回复请求多个工具，怎样保证结果一一对应？ | [主循环与工具分发](src/bluemark_agent/core/loop.py) |
+| Web 和 CLI 怎样复用同一套执行逻辑？ | [会话组装](src/bluemark_agent/core/session.py) · [事件钩子](src/bluemark_agent/hooks/events.py) |
+| 任务计划如何更新，如何让子 Agent 独立调查？ | [计划校验](src/bluemark_agent/planning/todos.py) · [子任务委派](src/bluemark_agent/subagents/delegate.py) |
+| 如何按需加载技能和发现 MCP 工具？ | [技能目录](src/bluemark_agent/skills/catalog.py) · [MCP 注册](src/bluemark_agent/mcp/registry.py) |
+| 如何让项目约定跨会话生效？ | [记忆召回与提取](src/bluemark_agent/memory/service.py) · [SQLite 存储](src/bluemark_agent/memory/store.py) |
 
-表中 `core/` 至 `web.py` 均位于 `src/bluemark_agent/`。
+[继续阅读源码导读，跟踪一次工具调用从注册到返回的全过程 →](docs/architecture.md)
 
-运行 `uv run python -m unittest discover -s tests -v` 执行离线测试。测试使用临时工作区和预设模型响应，不需要 API 密钥。
+### 运行离线测试
 
-## 实现原理
+```sh
+uv run python -m unittest discover -s tests -v
+```
 
-一次任务从用户提问开始。模型根据对话历史决定下一步，程序负责检查权限、执行工具，再把结果交给模型，直到得到最终回答或达到轮数上限。
-
-- **主循环（Agent Loop）**　每轮将系统提示和消息历史交给模型。如果模型请求调用工具，就依次执行并收齐结果后再进入下一轮。主 Agent 每次提问最多运行 30 轮。
-- **工具调用（Tool Use）**　通过 LangChain 的 `bind_tools` 向模型提供工具名称、用途和参数定义。程序按名称找到对应函数，将执行结果或错误封装为 `ToolMessage`，通过调用 ID 与原请求配对。
-- **MCP 接入**　主 Agent 先调用 `connect_mcp`，通过 `tools/list` 获取工具定义。系统按 `mcp__服务名__工具名` 注册工具，下一轮重新绑定给模型。调用时先检查权限，再通过 `tools/call` 将原始工具名和参数交给服务端。
-- **权限控制（Permission）**　文件工具先解析符号链接，再检查实际路径是否位于工作区内。Shell 命令命中拒绝规则时直接拦截，其余命令需用户确认。Web 的 Ask 模式禁止写文件和执行命令。
-- **事件钩子（Hooks）**　在提交问题、工具执行前、工具执行后和准备结束时，按注册顺序调用回调。例如，前置钩子可以拒绝执行，后置钩子负责记录结果并更新页面进度。
-- **任务清单（`todo_write`）**　模型每次提交完整清单，校验通过后才替换旧计划，同一时刻最多一项进行中。连续三轮使用工具却未更新清单时，主循环会提醒模型检查进度。
-- **子智能体（Subagent）**　主 Agent 通过 `delegate` 委派子任务。子 Agent 使用独立的消息历史，共享工作区和权限规则，只能调用基础文件与 Shell 工具，最后将摘要返回给主 Agent。
-- **技能加载（Skill Loading）**　启动时只读取各个 `SKILL.md` 的名称和描述，生成技能目录。模型选中技能并调用 `load_skill` 后，程序才读取完整正文，减少无关内容占用的上下文。
-- **记忆（Memory）**　会话内通过消息历史保留上下文。每次提问前，程序按主题从 SQLite 召回最多五条相关记忆。回答后，模型提取长期偏好和项目约定，程序核对用户原文证据、过滤临时要求，再去重保存。
+[测试套件](tests/) 使用临时工作区和预设模型响应，无需模型密钥。覆盖只读限制、审批与停止、历史恢复、子任务和 MCP 工具发现等行为。
